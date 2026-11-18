@@ -10,15 +10,14 @@ readme = "README.md"
 requires-python = ">=3.12,<4"
 dependencies = [
   "aiosmtplib >=2",
-  "pylyzer >=0.0.51",
   "PyYAML >=6",
   "aiopath >=0.7.7",
   "valuefragments @ git+https://github.com/Barry1/PyValueFragments",
   "pydantic (>=2.13.5,<3.0.0)",
 ]
 
-[tool.poetry.dependencies.valuefragments]
-git = "https://github.com/Barry1/PyValueFragments"
+#[tool.poetry.dependencies.valuefragments]
+#git = "https://github.com/Barry1/PyValueFragments"
 
 [tool.poetry.group.dev.dependencies]
 autopep8 = ">=2"
@@ -26,6 +25,7 @@ black = ">=23"
 flynt = "^1.0.1"
 mypy = "^1.1.1"
 pylint = ">=2.17"
+pylyzer = ">=0.0.51"
 pyre-check = ">=0.9"
 pyright = ">=1.1"
 ruff = ">=0.3.7"
