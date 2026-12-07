@@ -75,7 +75,7 @@ async def create_message(
     _maintype, _subtype = "application", "octet-stream"
     try:
         payload = await attachment_file.read_bytes()
-        size = len(payload)
+        size: int = len(payload)
     except FileNotFoundError:
         logger.error("Attachment %s no longer exists.", attachment_file)
         return None
@@ -87,14 +87,17 @@ async def create_message(
             _maintype, _subtype = mime_guess.split("/", 1)
     except (TypeError, ValueError):
         logger.debug(
-            "Could not determine MIME type for %s. " "Using application/octet-stream.",
+            "Could not determine MIME type for %s. "
+            "Using application/octet-stream.",
             attachment_file,
         )
-    message = EmailMessage()
+    message: EmailMessage = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
     message["Subject"] = mail_subject[:255]
-    message.set_content(f"Attached file: {attachment_file.name} ({size} bytes)")
+    message.set_content(
+        f"Attached file: {attachment_file.name} ({size} bytes)"
+    )
     message.add_attachment(
         payload,
         maintype=_maintype,
@@ -193,6 +196,12 @@ async def smtp_worker(
                     continue
 
                 for attempt in range(1, 4):
+                    if attempt > 1:
+                        await asyncio.sleep(_BASE_BACKOFF_SECONDS * attempt)
+                        if not smtp.is_connected:
+                            smtp: SMTP = await _connect_smtp_with_retries(
+                                smtp_config
+                            )
                     try:
                         await smtp.send_message(message)
                         logger.info(
@@ -212,18 +221,11 @@ async def smtp_worker(
                             attempt,
                             exc,
                         )
-
-                        if attempt == 3:
-                            logger.exception(
-                                "Giving up on %s after 3 attempts.",
-                                attachment_file,
-                            )
-                            break
-
-                        await asyncio.sleep(_BASE_BACKOFF_SECONDS * attempt)
-
-                        if not smtp.is_connected:
-                            smtp = await _connect_smtp_with_retries(smtp_config)
+                else:
+                    logger.exception(
+                        "Giving up on %s after 3 attempts.",
+                        attachment_file,
+                    )
             finally:
                 queue.task_done()
     except asyncio.CancelledError:
@@ -244,7 +246,9 @@ async def get_attachments() -> list[AsyncPath]:
     attachments: list[AsyncPath] = []
 
     if not await _ATTACHMENT_FOLDER.exists():
-        logger.error("Attachment folder %s does not exist.", _ATTACHMENT_FOLDER)
+        logger.error(
+            "Attachment folder %s does not exist.", _ATTACHMENT_FOLDER
+        )
         return attachments
 
     async for path in _ATTACHMENT_FOLDER.iterdir():
