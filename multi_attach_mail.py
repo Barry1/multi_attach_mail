@@ -78,13 +78,13 @@ async def create_message(
     except FileNotFoundError:
         logger.error("Attachment %s no longer exists.", attachment_file)
         return None
-    except Exception:
+    except OSError:
         logger.exception("Could not read attachment %s.", attachment_file)
         return None
     try:
         if mime_guess := guess_type(attachment_file.name)[0]:
             _maintype, _subtype = mime_guess.split("/", 1)
-    except Exception:
+    except (TypeError, ValueError):
         logger.debug(
             "Could not determine MIME type for %s. "
             "Using application/octet-stream.",
@@ -133,7 +133,7 @@ async def _connect_smtp_with_retries(
                 raise SMTPException("SMTP connection was not established.")
 
             return smtp
-        except Exception as exc:
+        except (SMTPException, OSError, TimeoutError) as exc:
             last_exc = exc
             if attempt < _MAX_CONNECT_RETRIES:
                 delay = _BASE_BACKOFF_SECONDS * (2 ** (attempt - 1))
@@ -189,7 +189,12 @@ async def smtp_worker(
                             attachment_file,
                         )
                         break
-                    except Exception as exc:
+                    except (
+                        SMTPException,
+                        OSError,
+                        TimeoutError,
+                        RuntimeError,
+                    ) as exc:
                         logger.warning(
                             "Sending %s failed (attempt %d/3): %s",
                             attachment_file,
@@ -213,15 +218,16 @@ async def smtp_worker(
             finally:
                 queue.task_done()
     except asyncio.CancelledError:
+        logger.exception("SMTP worker was cancelled.")
         raise
-    except Exception:
+    except (SMTPException, OSError, TimeoutError, RuntimeError):
         logger.exception("SMTP worker terminated unexpectedly.")
         raise
     finally:
         try:
             await smtp.quit()
-        except Exception:
-            logger.debug("SMTP connection could not be closed cleanly.")
+        except (SMTPException, OSError, TimeoutError, RuntimeError):
+            logger.exception("SMTP connection could not be closed cleanly.")
 
 
 async def get_attachments() -> list[AsyncPath]:
