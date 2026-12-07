@@ -1,6 +1,7 @@
 """Send attachments as separate emails (refactored)."""
 
 # https://copilot.com/chat/conversation/ebc026ef-45d2-154c-b529-a038ba04434e
+# https://auth-email.com/tools/smtp-connection-tester
 import asyncio
 import logging
 from email.message import EmailMessage
@@ -86,17 +87,14 @@ async def create_message(
             _maintype, _subtype = mime_guess.split("/", 1)
     except (TypeError, ValueError):
         logger.debug(
-            "Could not determine MIME type for %s. "
-            "Using application/octet-stream.",
+            "Could not determine MIME type for %s. " "Using application/octet-stream.",
             attachment_file,
         )
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
     message["Subject"] = mail_subject[:255]
-    message.set_content(
-        f"Attached file: {attachment_file.name} ({size} bytes)"
-    )
+    message.set_content(f"Attached file: {attachment_file.name} ({size} bytes)")
     message.add_attachment(
         payload,
         maintype=_maintype,
@@ -128,7 +126,20 @@ async def _connect_smtp_with_retries(
             )
 
             await smtp.connect()
-
+            if smtp.supports_extension("size"):
+                # The keys in esmtp_extensions are stored in lowercase
+                raw_size = smtp.esmtp_extensions.get("size", "")
+                if raw_size.isdigit():
+                    max_bytes = int(raw_size)
+                    logger.debug(
+                        "SIZE supported. Maximum message size: %d bytes (%.2f MB)",
+                        max_bytes,
+                        max_bytes / (1024 * 1024),
+                    )
+                else:
+                    logger.debug(
+                        "SIZE supported, but no specific byte limit was advertised by the server."
+                    )
             if start_tls and not smtp.is_connected:
                 raise SMTPException("SMTP connection was not established.")
 
@@ -212,9 +223,7 @@ async def smtp_worker(
                         await asyncio.sleep(_BASE_BACKOFF_SECONDS * attempt)
 
                         if not smtp.is_connected:
-                            smtp = await _connect_smtp_with_retries(
-                                smtp_config
-                            )
+                            smtp = await _connect_smtp_with_retries(smtp_config)
             finally:
                 queue.task_done()
     except asyncio.CancelledError:
@@ -235,9 +244,7 @@ async def get_attachments() -> list[AsyncPath]:
     attachments: list[AsyncPath] = []
 
     if not await _ATTACHMENT_FOLDER.exists():
-        logger.error(
-            "Attachment folder %s does not exist.", _ATTACHMENT_FOLDER
-        )
+        logger.error("Attachment folder %s does not exist.", _ATTACHMENT_FOLDER)
         return attachments
 
     async for path in _ATTACHMENT_FOLDER.iterdir():
